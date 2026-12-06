@@ -1,8 +1,10 @@
 # Quantum-safe likes and matches
 
-A [wave](#wave), a [withdraw](#withdraw), an [expiry](#expiry), a [match](#match), an [enrollment](#enrollment), and a [rotation](#rotation) are [leaves](#leaf). The [fold](#fold), the [grace](#grace), the [epoch](#epoch), the two copies, the [inclusion proof](#inclusion-proof), and the daily Bitcoin [anchor](#anchor) are the record. A changed byte fails the [hash](#hash), the stamp, or the inclusion proof, and the phone shows nothing. The sender still tells a drop because the screen says the wave went out only after the read-back, the [seal](#seal), and the other person's tree all agree.
+A [wave](#wave), a [withdraw](#withdraw), an [expiry](#expiry), a [match](#match), an [enrollment](#enrollment), and a [rotation](#rotation) are [leaves](#leaf). The [fold](#fold), the [grace](#grace), the [epoch](#epoch), the two copies, the [inclusion proof](#inclusion-proof), and the daily Bitcoin [anchor](#anchor) are the record. A changed byte fails the [hash](#hash), the stamp, or the inclusion proof, and the phone shows nothing. The sender still tells a drop because the screen says the wave went out only after the read-back, the [seal](#seal), and the other person's tree all agree. [Totals](#totals) count what the function committed, so a bug that shows nothing is a gap between that count and the phone.
 
 This document replaces the cryptography. Ed25519 and `crypto_box_seal` come out. The smallest finished NIST algorithms go in. The leaf version is `v = 2`. A version-1 stamp does not verify here.
+
+A first-reading rewrite of this plan is [beginner.md](beginner.md). The arithmetic is in [math.md](math.md).
 
 ## Vocabulary
 
@@ -189,7 +191,12 @@ The first 8 bytes of an HMAC-SHA256 of the event id under the [scan key](#scan-k
 <a id="transaction"></a>
 ### Transaction
 
-One Firestore commit. Both copies of the [leaf](#leaf) and the [cache](#cache) update land together, or not at all. The copy is created, so a second write of the same event id fails while the first copy exists.
+One Firestore commit. Both copies of the [leaf](#leaf) and the [cache](#cache) update land together, or not at all. When the event is a like or a [match](#match), the `appended` count on [totals](#totals) lands in that same commit. The copy is created, so a second write of the same event id fails while the first copy exists.
+
+<a id="totals"></a>
+### Totals
+
+`users/{uid}/counters/logTotals`. The function's count of what it did for this account. `appended` counts likes this person sent and matches this person was part of. It moves only when both [leaf](#leaf) copies commit. A [withdraw](#withdraw) or an [expiry](#expiry) leaves it where it is. `refused` counts calls turned away before a [leaf](#leaf), one count per reason. `closed` counts likes and matches whose copies were deleted at the end of [grace](#grace). The phone keeps a separate tally of what it settled, what is still [pending](#pending), and what it rejected. The screen follows the [fold](#fold). A mismatch is an alarm. The document is not a [leaf](#leaf) and it is not under the [Merkle root](#merkle-root). The procedure is [the second check](#the-second-check).
 
 <a id="wave"></a>
 ### Wave
@@ -303,6 +310,8 @@ An enrollment or a rotation is one copy, about 4.6 KB: both public halves and on
 
 ## Sequence
 
+The arithmetic for each numbered step is in [math.md](math.md). That file repeats the formulas whenever they come back.
+
 A [wave](#wave) and a [withdrawal](#withdraw), from key [enrollment](#enrollment) through the Bitcoin [anchor](#anchor) and the [grace](#grace) after the [wave](#wave) leaves the screen. A [match](#match) stretches that [grace](#grace). Each arrow is numbered. The note on an arrow is the [man in the middle](#man-in-the-middle) at that step. The same numbers are explained under the diagram.
 
 The [pointer](#pointer) participant is named Inbox. The name Box is a sequence-diagram keyword, and using it stops the diagram from rendering.
@@ -327,7 +336,7 @@ sequenceDiagram
     Note right of Sender: MITM can change the peer or drop the call.<br/>The signature names the peer, so a swapped peer is rejected.<br/>A dropped call stays unsent.
 
     rect rgb(232, 240, 248)
-        Note over Fn,Inbox: 6 to 8. One transaction. The operator is the MITM on these writes.
+        Note over Fn,Inbox: 6 to 8. One transaction, including the sender's appended total. The operator is the MITM on these writes.
         Fn->>Log: 6. Create the sender copy and the recipient copy
         Fn->>Cache: 7. Write row and sent expiry
         Fn->>Inbox: 8. The recipient copy wakes their phone
@@ -429,9 +438,11 @@ The phone draws an event id and signs a fixed string: `localizable-like-v2`, lik
 
 The phone sends the peer id, the event id, the time, and the stamp. A [man in the middle](#man-in-the-middle) can change the peer in the request. The function rejects the call when the signed peer and the argument differ. A changed stamp fails against the enrolled sign key. A dropped call stays unsent. The sender's screen does not say the [wave](#wave) went out.
 
+Each rejection adds one to `refused.likes` on the sender's [totals](#totals). The reason is a bad stamp, not [enrolled](#enrollment), inbox full, a duplicate event id, or the usage cap. Those last two are inbox rules. They are not [log](#log) state. A dropped call never reaches the function, so `refused` stays still. The function writes the reason on the way out. The call still returns the error if that write fails.
+
 ### 6. Create both like copies
 
-Inside one Firestore [transaction](#transaction) with steps 7 and 8, the function creates two copies of the `like` [leaf](#leaf) at the next [seq](#seq), one at `users/{sender}/leaves/{eventId}` and one at `users/{recipient}/leaves/{eventId}`. The [leaf](#leaf) bytes are the same on both: the client stamp, both [tags](#tag), and a [seal](#seal) for each person. The sender's [seal](#seal) does not carry the sign public key. The recipient's [seal](#seal) does. The [opening](#admin-opening) fields for that person sit on their copy. `create` fails if that event id is already there. The [operator](#operator) is the [man in the middle](#man-in-the-middle) here and can skip a copy. A skipped [leaf](#leaf) means there is no [wave](#wave), no matter what the [cache](#cache) says. The sender's [inclusion proof](#inclusion-proof) fails when the recipient's tree does not contain the [hash](#hash).
+Inside one Firestore [transaction](#transaction) with steps 7 and 8, the function creates two copies of the `like` [leaf](#leaf) at the next [seq](#seq), one at `users/{sender}/leaves/{eventId}` and one at `users/{recipient}/leaves/{eventId}`. The [leaf](#leaf) bytes are the same on both: the client stamp, both [tags](#tag), and a [seal](#seal) for each person. The sender's [seal](#seal) does not carry the sign public key. The recipient's [seal](#seal) does. The [opening](#admin-opening) fields for that person sit on their copy. `create` fails if that event id is already there. The same [transaction](#transaction) adds one to `appended.likes` on the sender's [totals](#totals). The function adds one. It does not read the old number and write it back. The recipient's totals stay still for a like they received. A rolled-back transaction leaves the number where it was. The [operator](#operator) is the [man in the middle](#man-in-the-middle) here and can skip a copy. A skipped [leaf](#leaf) means there is no [wave](#wave), no matter what the [cache](#cache) says. The sender's [inclusion proof](#inclusion-proof) fails when the recipient's tree does not contain the [hash](#hash).
 
 #### Q:
 If the leaf is never appended, the sender should be able to see. What if the MITM sends a fake log?
@@ -522,7 +533,7 @@ The [leaf](#leaf) is missing or the sender did not stamp it. The phone does not 
 
 ### 26. On open, read this phone's leaves
 
-Each time the app opens, the phone reads the new documents in its own [leaf list](#leaf-list). It rebuilds its [Merkle root](#merkle-root) from the SHA-512 [hashes](#hash) and keeps them when an [inclusion proof](#inclusion-proof) puts that [root](#merkle-root) under the [head](#head)'s [root](#merkle-root). It stores those [hashes](#hash). [Leaves](#leaf) already accepted stay on the phone, so a later check reads the [head](#head) and the copies it does not have yet. A [man in the middle](#man-in-the-middle) can omit a copy. Hiding one of this phone's in-grace [leaves](#leaf) means a rebuilt [root](#merkle-root) that is not under the [head](#head), which steps 30, 31, and 36 reject. The sender's [inclusion proof](#inclusion-proof) fails when the other person's tree omits the [leaf](#leaf). A [seq](#seq) whose [grace](#grace) has ended is absent on purpose. The person does not decide to audit. The phone does it.
+Each time the app opens, the phone reads the new documents in its own [leaf list](#leaf-list). It rebuilds its [Merkle root](#merkle-root) from the SHA-512 [hashes](#hash) and keeps them when an [inclusion proof](#inclusion-proof) puts that [root](#merkle-root) under the [head](#head)'s [root](#merkle-root). It stores those [hashes](#hash). [Leaves](#leaf) already accepted stay on the phone, so a later check reads the [head](#head) and the copies it does not have yet. A [man in the middle](#man-in-the-middle) can omit a copy. Hiding one of this phone's in-grace [leaves](#leaf) means a rebuilt [root](#merkle-root) that is not under the [head](#head), which steps 30, 31, and 36 reject. The sender's [inclusion proof](#inclusion-proof) fails when the other person's tree omits the [leaf](#leaf). A [seq](#seq) whose [grace](#grace) has ended is absent on purpose. The person does not decide to audit. The phone does it. The same open reads [totals](#totals) and runs [the second check](#the-second-check).
 
 ### 27. Daily anchor of the head root
 
@@ -550,7 +561,7 @@ The [withdraw](#withdraw) takes the [wave](#wave) off the screen. The [like](#wa
 
 ### 33. Delete the leaves when the grace ends
 
-The function deletes both copies of the [like](#wave) and both copies of the [withdraw](#withdraw). This is the scheduled delete. A check of those [leaves](#leaf) is no longer possible. The screen already lost the row when the [withdraw](#withdraw) was accepted. Deleting a [leaf](#leaf) that is still inside its [grace](#grace) is not this step. Step 36 rejects that [head](#head). An event id can be created again after that delete. The phone rejects a [leaf](#leaf) whose signed `clientTime` is older than the longest [grace](#grace), about five days, measured from the server's `at`.
+The function deletes both copies of the [like](#wave) and both copies of the [withdraw](#withdraw). This is the scheduled delete. The same delete adds one to `closed.likes` on the sender's [totals](#totals) for that like, and one to `closed.matches` on each account when a match's copies are deleted. A check of those [leaves](#leaf) is no longer possible. The screen already lost the row when the [withdraw](#withdraw) was accepted. Deleting a [leaf](#leaf) that is still inside its [grace](#grace) is not this step. Step 36 rejects that [head](#head). An event id can be created again after that delete. The phone rejects a [leaf](#leaf) whose signed `clientTime` is older than the longest [grace](#grace), about five days, measured from the server's `at`.
 
 ### 34. Publish the next epoch
 
@@ -578,12 +589,41 @@ The sequence above is the check. The bytes that moved are in [what goes in a lea
 - The recipient shows a wave only after their seal opens, the stamp matches the enrolled sign key, and the signed peer is this account. Anything else shows nothing.
 - A match leaf still has to name two reciprocal live waves. The log key signs the match. The device sign key does not. Swapping a device key does not create a match.
 - Pending leaves stay off the settled inbox until an anchor this phone has confirmed covers them. A forged read-back that is consistent with itself stays pending, and the phone says the wave was not published when the anchor omits it.
+- [Totals](#totals) count what the function committed and what it refused. [The second check](#the-second-check) compares that count with the phone. A gap raises an alarm. The numbers do not show or hide a wave.
+
+<a id="the-second-check"></a>
+## The second check
+
+The sequence is the check that decides what the phone shows. A bug in that check shows nothing, and the empty screen looks the same as a [wave](#wave) that was never sent. [Totals](#totals) are a second count, written by the function, so that gap is visible.
+
+`appended` moves in the same [transaction](#transaction) as the two [leaf](#leaf) copies. One like adds one to the sender's `appended.likes`. One [match](#match) adds one to `appended.matches` on each of the two accounts, in the transaction that writes the two match copies. A [withdraw](#withdraw) or an [expiry](#expiry) leaves the number where it is. A rolled-back transaction leaves it where it is. The function adds one inside the transaction. Two likes committing together each add one.
+
+`refused` moves when the function turns a call away before it creates a [leaf](#leaf). The reasons are a bad stamp, not [enrolled](#enrollment), inbox full, a duplicate event id, and the usage cap. Each reason has its own count, for likes and for matches. This write is the refusal's own commit, because there is no [leaf](#leaf) to commit with. The call still returns the error if the count write fails. A call the network drops never reaches the function, so `refused` stays still.
+
+`closed` moves in the [grace](#grace) delete, step 33. One like this person sent adds one to the sender's `closed.likes`. One match adds one to `closed.matches` on each account. The delete of a [withdraw](#withdraw) copy does not add a second time.
+
+The phone keeps a local tally of likes it sent and matches it took part in.
+
+- **Settled.** The [leaf](#leaf) passed the checks and an [anchor](#anchor) this phone confirmed covers it. A later [withdraw](#withdraw) or [expiry](#expiry) that also passed stays in this tally. The [wave](#wave) can be off the screen and still be settled.
+- **Pending.** The phone has the [leaf](#leaf) under a signed [head](#head), and an [anchor](#anchor) this phone has confirmed does not cover it yet. When a later [anchor](#anchor) covers it, the tally moves it to settled. When that [anchor](#anchor) omits it, the tally moves it to rejected.
+- **Rejected.** The phone dropped the [leaf](#leaf). The reason is the [hash](#hash), the [seal](#seal), the stamp, the [inclusion proof](#inclusion-proof), or an [anchor](#anchor) that omitted it.
+- **Unread.** `appended` minus those three. This phone has not classified that many yet.
+
+On each open the phone reads its own totals and compares. For likes, and again for matches, `appended` equals settled plus pending plus rejected plus unread. A gap means a [leaf](#leaf) was committed and this phone has no classification for it, or the phone classified a [leaf](#leaf) the function never counted. `appended` sitting still while `refused` rises means the function is turning people away before the [log](#log). The screen still follows the [fold](#fold). Neither number shows a [wave](#wave) or hides one.
+
+The live inbox is the [fold](#fold). It shrinks when a [withdraw](#withdraw), an [expiry](#expiry), or the 24 hour timer takes a row off the screen. That size is what is live now. It is a different number from `appended`.
+
+Two failures leave `appended` looking healthy. [Pending](#pending) [leaves](#leaf) stay off the settled inbox until the daily [anchor](#anchor). If that job stops, `appended` keeps rising and the settled inbox does not. The alarm is the age of the last [anchor](#anchor) this phone confirmed. Past one day, plus the wait for that [Bitcoin transaction](#bitcoin-transaction) to sit in a [block](#block), the [log](#log) is holding new [leaves](#leaf) off the settled inbox. A skipped recipient copy can sit in the sender's `appended` while the other person has no [leaf](#leaf). The sender's [inclusion proof](#inclusion-proof) fails, and the phone counts that like as rejected. The total alone does not name the skipped copy.
+
+While the copies are still inside [grace](#grace), recount the like copies on this account whose admin [opening](#opening) carries a `senderPub` equal to the sign key in this account's [enrollment](#enrollment) [leaf](#leaf). That count plus `closed.likes` equals `appended.likes`. Matches use the same comparison on both accounts: match copies still present plus `closed.matches` equals `appended.matches`. After [grace](#grace) the copies are gone, and the totals document is the remaining record of how many were committed. A reinstall clears the phone tally, the comparison holds with everything unread, and it stays quiet until new events arrive. The grace recount does not use the phone, so it still works until those copies are deleted.
+
+The [operator](#operator) can write this document. The totals catch a bug in the function. The [leaf](#leaf) checks, the [inclusion proof](#inclusion-proof), and the [anchor](#anchor) stay the check on the operator. A forged total raises an alarm and does not settle a [wave](#wave). Only the functions write the document. The owner reads it.
 
 ## Cost
 
 Firestore Standard in `nam5`, December 2026 list prices. Reads, writes, and deletes are per document, so those counts do not move. Downloads are per byte, so those do.
 
-One like that expires is still 4 writes and, after the grace, 4 deletes. The two like copies are about 7 KB each. The two expire copies are about 4.5 KB each. Both phones together download about 23 KB, against about 8 KB in the other plan.
+One like that expires is still 4 leaf writes and, after the grace, 4 deletes. The two like copies are about 7 KB each. The two expire copies are about 4.5 KB each. Both phones together download about 23 KB, against about 8 KB in the other plan. [Totals](#totals) add one write when the like is appended and one write when `closed` moves at the end of [grace](#grace). A refusal is one write and no [leaf](#leaf). A [match](#match) adds one totals write on each account in that same [transaction](#transaction). At 28.5 million likes a day, the two extra like writes are about $3,000 a month at $0.18 per 100,000 writes. The totals document is a few dozen bytes, so the download rows below do not move.
 
 | Likes a day | Download a month | Download cost |
 | --- | --- | --- |
