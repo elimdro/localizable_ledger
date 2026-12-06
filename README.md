@@ -1,4 +1,4 @@
-This was generated using Grok Build 4.7
+This was generated using Grok Build 4.7 and gemini auto
 
 The goal is to use an encrypted ledger to provide Localizable users with the ability to verify that their likes and matches are being delivered. It is a work in progress and will change a lot. 
 

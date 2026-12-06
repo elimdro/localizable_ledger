@@ -1,3 +1,5 @@
+all notes that start with [?] are not original output. I wrote them after asking gemini for more detail. 
+
 # Quantum-Safe Likes and Matches (`v = 2`) — Complete Walkthrough
 
 This guide walks through the entire system from start to finish in numbered steps. Every step is split into two parts:
@@ -31,15 +33,29 @@ This guide walks through the entire system from start to finish in numbered step
   1. **Signing Keypair (`ML-DSA-44`, FIPS 204 Algorithm 6):**
 
      * Draw uniform random seed $\xi \in \{0,1\}^{256}$ (32 bytes).
+        * [?] a sequence of 256 bits
 
      * Expand $\xi$ appended with the two single-byte parameter-set dimensions $(k, \ell) = (\texttt{0x04}, \texttt{0x04})$ for ML-DSA-44 into 128 output bytes ($32 + 64 + 32$):
        
-
        $$
        (\rho, \rho', K) = \text{SHAKE256}\big(\xi \parallel \texttt{0x04} \parallel \texttt{0x04},\, 128\big)
        $$
 
+        * [?] The dimensions (k, \ell) are the size of the polynomial set used for ML-DSA-44. This is the weakest versionof ML-DSA. Stronger version use more parameters. They dimensions are appended onto the SHAKE256 to ensure that using the same $\xi$ for a different parameter set does not produce the same expanded bytes.
+
+        * [?] The SHAKE256 function is an extendable output function (XOF). Here it extends to 128 bytes 
+
+        * [?] The SHAKE256 output is extended into 3 parts $(\rho, \rho', K)$ of size 32, 64, and 32. $\rho$ is used to generate the public matrix of polynomials. $\rho'$ is used to sample the small secret polynomials. $K$ is used during signing to help derive per-signiture randomness. 
+
      * Sample public polynomial matrix $\mathbf{A} \in R_q^{4 \times 4}$ from $\rho$ via `SHAKE128` ($q = 8380417$).
+
+        * [?] A is a 4x4 matrix of 256 term polynomials where each coefficient is a number between 0 and 8380416 that wraps around the modulo q = 8380417. The coefficients generated via SHAKE 128 can be bigger than the modulo, and if they are they are thrown away and regenerated. That is not where the wrapping happens. Instead, the wrapping happens later when doing algebra with the polynomials. 
+        
+        * [?] They can't be wrapped during generation because SHAKE128 goes up to 8388607, meaning that roughly the first 8000 numbers between 0 and 8380416 would be slighlty more likely than the others, which weakens secyurity. 
+
+        * [?] SHAKE128 is used to generate the matrix because using SHAKE256 would take more space. Also, using this deterministic function allows the same grid to be built on the peer's phone, shinking the file sent to the 32 byte seed. 
+
+        * [?] This 4x4 matrix of 256 term poynomials can actually be thought of as a 1024x1024 matrix where each polynomial term is an element. These are the basis vectors of a 1024 dimensional space that is used for lattice based cryptography. Under the hood, SHAKE128 takes the seed, appends the coordinate, and generates the coefficient. This repeates for every coefficient. Watch video 1. from localizable_ledger/recommended_videos.md for a greayt example of lattice based cryptography.
 
      * Sample small secret polynomial vectors $\mathbf{s}_1, \mathbf{s}_2$ with coefficients in $[-\eta, \eta]$ ($\eta = 2$) from $\rho'$ via `SHAKE256`.
 
