@@ -78,7 +78,7 @@ This guide walks through the entire system from start to finish in numbered step
      
 
      $$
-     M_{\text{enroll}} = \text{"localizable-like-v2\n"} + \text{encode}(\text{pk}_{\text{sign}},\, \text{pk}_{\text{seal}})
+     M_{\text{enroll}} = \texttt{"localizable-like-v2\textbackslash n"} + \text{encode}(\text{pk}_{\text{sign}},\, \text{pk}_{\text{seal}})
      $$
 
   2. **Compute `ML-DSA-44` Signature (`FIPS 204 ML-DSA.Sign`):**
@@ -92,9 +92,9 @@ This guide walks through the entire system from start to finish in numbered step
 
      * Draw fresh 32-byte randomness $\text{rnd}$ (note: hedged ML-DSA signatures randomize each stamp, so two signatures over the same message will differ in bytes while both verify) and derive $\rho'' = \text{SHAKE256}(K \parallel \text{rnd} \parallel \mu, 64)$.
 
-     * Run rejection-sampling loop: sample masking vector $\mathbf{y}$ with $\Vert{}\mathbf{y}\Vert{}_\infty < \gamma_1$ ($\gamma_1 = 2^{17}$), compute $\mathbf{w} = \mathbf{A}\mathbf{y} \pmod q$, extract $\mathbf{w}_1 = \text{HighBits}_q(\mathbf{w}, 2\gamma_2)$ ($\gamma_2 = (q-1)/88$), derive challenge polynomial $c = \text{SampleInBall}_{39}(\text{SHAKE256}(\mu \parallel \text{w1Encode}(\mathbf{w}_1), 32))$, and compute $\mathbf{z} = \mathbf{y} + c\mathbf{s}_1$.
+     * Run rejection-sampling loop: sample masking vector $\mathbf{y}$ with $\lVert\mathbf{y}\rVert_\infty < \gamma_1$ ($\gamma_1 = 2^{17}$), compute $\mathbf{w} = \mathbf{A}\mathbf{y} \pmod q$, extract $\mathbf{w}_1 = \text{HighBits}_q(\mathbf{w}, 2\gamma_2)$ ($\gamma_2 = (q-1)/88$), derive challenge polynomial $c = \text{SampleInBall}_{39}(\text{SHAKE256}(\mu \parallel \text{w1Encode}(\mathbf{w}_1), 32))$, and compute $\mathbf{z} = \mathbf{y} + c\mathbf{s}_1$.
 
-     * Enforce norm bounds $\Vert{}\mathbf{z}\Vert{}_\infty < \gamma_1 - \beta$ ($\beta = 78$), $\Vert{}\text{LowBits}_q(\mathbf{w} - c\mathbf{s}_2, 2\gamma_2)\Vert{}_\infty < \gamma_2 - \beta$, and hint weight $\Vert{}\mathbf{h}\Vert{}_1 \le \omega = 80$, outputting $\text{sig}_{\text{enroll}}$ (2,420 bytes).
+     * Enforce norm bounds $\lVert\mathbf{z}\rVert_\infty < \gamma_1 - \beta$ ($\beta = 78$), $\lVert\text{LowBits}_q(\mathbf{w} - c\mathbf{s}_2, 2\gamma_2)\rVert_\infty < \gamma_2 - \beta$, and hint weight $\lVert\mathbf{h}\rVert_1 \le \omega = 80$, outputting $\text{sig}_{\text{enroll}}$ (2,420 bytes).
 
   3. **Compute Leaf Hash on Write:**
 
@@ -119,7 +119,7 @@ This guide walks through the entire system from start to finish in numbered step
 
   3. Run full `ML-DSA.Verify` against $\text{pk}_{\text{sign,local}}$:
 
-     * Check signature byte length ($2,420$ bytes), response norm bound $\Vert{}\mathbf{z}\Vert{}_\infty < \gamma_1 - \beta$, and hint count $\Vert{}\mathbf{h}\Vert{}_1 \le \omega = 80$.
+     * Check signature byte length ($2,420$ bytes), response norm bound $\lVert\mathbf{z}\rVert_\infty < \gamma_1 - \beta$, and hint count $\lVert\mathbf{h}\rVert_1 \le \omega = 80$.
 
      * Reconstruct $\mathbf{w}'_1 = \text{UseHint}_q(\mathbf{h}, \mathbf{A}\mathbf{z} - c\mathbf{t}_1 \cdot 2^d \pmod q, 2\gamma_2)$ and verify:
        
@@ -142,7 +142,7 @@ This guide walks through the entire system from start to finish in numbered step
      
 
      $$
-     M_{\text{like}} = \text{"localizable-like-v2\nlike\n"} + \text{hex}(\text{eventId}) + \text{"\n"} + \text{peerUid} + \text{"\n"} + \text{str}(\text{clientTime\_ms})
+     M_{\text{like}} = \texttt{"localizable-like-v2\textbackslash nlike\textbackslash n"} + \text{hex}(\text{eventId}) + \texttt{"\textbackslash n"} + \text{peerUid} + \texttt{"\textbackslash n"} + \text{str}(\text{clientTime\_ms})
      $$
 
   2. Sign $M_{\text{like}}$ using `ML-DSA-44` (`FIPS 204 ML-DSA.Sign`) with private seed $\xi$ to produce the 2,420-byte signature $\text{sig}_{\text{like}}$.
@@ -157,7 +157,7 @@ This guide walks through the entire system from start to finish in numbered step
 
   The Cloud Function verifies:
 
-  1. $\vert{}t_{\text{server}} - t_{\text{client}}\vert{} \le \Delta_{\max}$ (a few minutes) and $t_{\text{server}} - t_{\text{client}} < \text{Grace}_{\max}$ (\~5 days).
+  1. $\lvert t_{\text{server}} - t_{\text{client}} \rvert \le \Delta_{\max}$ (a few minutes) and $t_{\text{server}} - t_{\text{client}} < \text{Grace}_{\max}$ (\~5 days).
 
   2. $\text{ML-DSA.Verify}(\text{pk}_{\text{sign,sender}},\, M_{\text{like}},\, \text{sig}_{\text{like}}) = \text{true}$ where $\text{pk}_{\text{sign,sender}}$ is read from the sender's enrolled/rotated leaf in the log.
 
@@ -284,7 +284,7 @@ This guide walks through the entire system from start to finish in numbered step
      
 
      $$
-     M_{\text{withdraw}} = \text{"localizable-like-v2\nwithdraw\n"} + \text{hex}(\text{originalLikeEventId}) + \text{"\n"} + \text{str}(\text{clientTime\_ms})
+     M_{\text{withdraw}} = \texttt{"localizable-like-v2\textbackslash nwithdraw\textbackslash n"} + \text{hex}(\text{originalLikeEventId}) + \texttt{"\textbackslash n"} + \text{str}(\text{clientTime\_ms})
      $$
 
      
@@ -380,7 +380,7 @@ This guide walks through the entire system from start to finish in numbered step
 * **Technical & Math Details:**
 
   $$
-  M_{\text{rotate}} = \text{"localizable-like-v2\nrotate\n"} + \text{hex}(\text{eventId}) + \text{"\n"} + \text{hex}(\text{pk}_{\text{sign,new}}) + \text{"\n"} + \text{hex}(\text{pk}_{\text{seal,new}}) + \text{"\n"} + \text{str}(\text{clientTime\_ms})
+  M_{\text{rotate}} = \texttt{"localizable-like-v2\textbackslash nrotate\textbackslash n"} + \text{hex}(\text{eventId}) + \texttt{"\textbackslash n"} + \text{hex}(\text{pk}_{\text{sign,new}}) + \texttt{"\textbackslash n"} + \text{hex}(\text{pk}_{\text{seal,new}}) + \texttt{"\textbackslash n"} + \text{str}(\text{clientTime\_ms})
   $$
 
   
