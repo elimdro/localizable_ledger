@@ -51,7 +51,7 @@ This guide walks through the entire system from start to finish in numbered step
 
         * [?] A is a 4x4 matrix of 256 term polynomials where each coefficient is a number between 0 and 8380416 that wraps around the modulo q = 8380417. The coefficients generated via SHAKE 128 can be bigger than the modulo, and if they are they are thrown away and regenerated. That is not where the wrapping happens. Instead, the wrapping happens later when doing algebra with the polynomials. 
         
-        * [?] They can't be wrapped during generation because the output of SHAKE128 does not divide evenly by 8380416, meaning that some numbers between 0 and 8380416 would be slighlty more likely than the others. This weakens security. 
+        * [?] They can't be wrapped during generation because the output of SHAKE128 does not divide evenly by 8380417, meaning that some numbers between 0 and 8380416 would be slighlty more likely than the others. This weakens security. 
 
         * [?] SHAKE128 is used to generate the matrix because using SHAKE256 would take a bit longer. Also, using this deterministic function allows the same grid to be built on the peer's phone, shinking the file sent to the 32 byte seed. 
 
@@ -67,13 +67,19 @@ This guide walks through the entire system from start to finish in numbered step
 
         * [?] Why do the coefficients of $\mathbf{s}_1, \mathbf{s}_2$ need to be small? They are used to calculate the value of the public key t: $\mathbf{t} = \mathbf{A}\mathbf{s}_1 + \mathbf{s}_2$ The error term nudges the point $\mathbf{A}\mathbf{s}_1$ slightly off the lattice grid so that the secret can't be discovered if the attackers take the inverse of the public lattice polynomials and multiplies by the public key. It should only nudge them slightly to avoid overwhelming a rounding step that lets the receiver of the message check the signature. (see [video 1](#recommended-videos))
 
-     * Compute $\mathbf{t} = \mathbf{A}\mathbf{s}_1 + \mathbf{s}_2 \pmod q$ and decompose into high/low bits $\mathbf{t} = \mathbf{t}_1 \cdot 2^d + \mathbf{t}_0$ ($d = 13$).
+     * Compute $\mathbf{t} = \mathbf{A}\mathbf{s}_1 + \mathbf{s}_2 \pmod q$ and  decompose into high/low bits $\mathbf{t} = \mathbf{t}_1 \cdot 2^d + \mathbf{t}_0$ ($d = 13$).
+     
+        * [?] When computing $\mathbf{t}$, $\pmod q$ takes every coefficient modulo q to keep everything between 0 and 8,380,416, meaning t stays 2944 bytes. This also hides any very large numbers that could clue in attackers to the secret. Also, the fact that $q - 1 = 8,380,416 = 2^{13} \cdot 1023$ is divisible by $512$ allows the phone to use the Number Theoretic Transform for super fast polynomial multiplication. 
+
+        * [?] The size of t before decomposing is 1024 * 23 = 23,552 bits = 2,944 bytes. To decompose, divide the 23 bit coefficient by 2^13 which is 8192. Now $\mathbf{t} = \mathbf{t}_1 \cdot 2^{13} + \mathbf{t}_0$ which is 1024 *10 bits = 1280 bytes. The bottom 13 bits of t_0 stay on the phone and are used later to give the peer a hint on whether it caused a rounding error or not. t_0 never goes over the network. This is purely a compression trick as the hint leaks t_0 anyway. 
 
      * **Outputs:** Private seed $\xi$ (32 bytes, wrapped by platform keystore) and public key $\text{pk}_{\text{sign}}$ (1,312 bytes, encoding $\rho$ and $\mathbf{t}_1$).
 
   2. **Sealing Keypair (`ML-KEM-512`, FIPS 203):**
 
      * Draw two uniform random seeds $d \in \{0,1\}^{256}$ and $z \in \{0,1\}^{256}$ (64 bytes total).
+
+        * [?] Two sequences of 256 bits
 
      * Hash $d$ appended with the single byte $k = \texttt{0x02}$ (rank $k=2$ for ML-KEM-512):
        
@@ -82,9 +88,21 @@ This guide walks through the entire system from start to finish in numbered step
        (\rho, \sigma) = \text{SHA3-512}\big(d \parallel \texttt{0x02}\big)
        $$
 
+       * [?] SHA3-512 outbputs 64 bytes, which is split into evenly into $(\rho, \sigma)$. 0x02 designates this a square 2x2 matrix and keeps other classes of ML-KEM from outputing the same 64 byte seed when using the same input d.
+
      * Generate $2 \times 2$ polynomial matrix $\mathbf{A}$ modulo $q = 3329$ from $\rho$ via `SHAKE128`, and sample small secret vectors $\mathbf{s}, \mathbf{e}$ from a centered binomial distribution ($\eta_1 = 3$) via `SHAKE256` on $\sigma$.
 
+       * [?] modulo $q = 3329$ keeps the output under 12 bits. Shake128 generates the coefficient the same way it does in the previous steps. For each coordinate of the 2x2 polynomial matrix, a coordinate is appended to $\rho$, and it is passed into SHAKE128. 3 bytes are pulled at a time, which is split into two 12 bit numbers. If a value is under 3329 it is kept. Each number that is kept is the new coefficient. It is not kept otherwise, which avoids wrapping around 3329 and causing modulo bias. Repeat for all 256 coefficients, for all coordinates. 
+
+       * [?] The two secret vectors are the secret key and the error term for the Learning with Errors problem. A centered binomial distribution clusters the errors around 0 to avoid rounding errors when the peer decrypts. 
+       
+       * [?] Each secret vector is of shape 2x1, meaning there are four polynomials. For each polynomial, append a 1 byte counter to $\sigma$ (0, 1 for s, and 2, 3 for e) and compute SHAKE256 to get 192 bytes per polynomial. To get a coefficient, take 6 bits and split it into two three bit groups a and b. Subtract the number of 1s in b fom the number of 1s in a to get the coefficient. This generates values between -3 and 3 where -1, 0, 1 are most likely. 
+
      * Compute $\mathbf{t} = \mathbf{A}\mathbf{s} + \mathbf{e} \pmod q$.
+
+       * [?] This is the same as the ML-DSA-44 step. The public key t is generated by multiplying the public polynomial matrix A by the secret vector, then adding an error term. t can be sent to the peer without attackers using the inverse of A to find the secret. Later, the peer uses t to encrypt a message.
+
+       * [?] z is a 32 byte seed kept on the phone and is used to generate a garbage key if the ciphertext decryption ever fails. This is done instead of sending an error message to avoid Chosen Cipher-Text Attatcks.
 
      * **Outputs:** Private seed pair $(d, z)$ (64 bytes, wrapped by platform keystore) and public encapsulation key $\text{pk}_{\text{seal}}$ (800 bytes).
 
@@ -100,10 +118,11 @@ This guide walks through the entire system from start to finish in numbered step
 
      The signed enrollment payload starts with the version line `localizable-like-v2` and names both public halves (confirm the exact byte/hex delimiter layout against `math.md` before coding):
      
-
      $$
      M_{\text{enroll}} = \texttt{"localizable-like-v2\textbackslash n"} + \text{encode}(\text{pk}_{\text{sign}},\, \text{pk}_{\text{seal}})
      $$
+
+       * [?] The message text includes a header so that an enrollment signiature is never confused with a signature for a like, withdraw, rotate, etc. When the receiver checks the signiture, the expected header should match the one that was used to create the signiture. If no header was included and the public key and message compination happens to be reused, the receiver would not know if it is a like, a like removal, etc. This is unlikely in my case because different contexts have different messages, but it is good practice. 
 
   2. **Compute `ML-DSA-44` Signature (`FIPS 204 ML-DSA.Sign`):**
 
@@ -113,6 +132,10 @@ This guide walks through the entire system from start to finish in numbered step
        $$
        \mu = \text{SHAKE256}\big(\text{tr} \parallel \texttt{0x00} \parallel \texttt{0x00} \parallel M_{\text{enroll}},\, 64\big)
        $$
+
+       * [?] The public key hash $\text{tr}$ is included in the signiture hash. $\text{tr} = \text{SHAKE256}(\text{pk}_{\text{sign}}, 64)$ bakes it down to 64 bytes. There is an easy way for attackers to find fake public keys that still satisfy later rounding checks. They can use these fake keys to forge signitures and take credit from the key owner, or to impersanate them. Inlcuding the exact public key hash in the signiture check makes this impossible.
+
+       * [?] $\mu$ is the step that combines the message with $\text{tr}$. The two empty bytes $\texttt{0x00}$ are FIPS 204 mandatory header bytes. Typically there is a third item appended called a context string. It is used to specify what type of message this is, but that context is already encoded into the message as "localizable-like-v2\n" in this case. The first means this is standard ML-DSA, and the second is the byte length of the optional context string, which is 0 as already stated.   
 
      * Draw fresh 32-byte randomness $\text{rnd}$ (note: hedged ML-DSA signatures randomize each stamp, so two signatures over the same message will differ in bytes while both verify) and derive $\rho'' = \text{SHAKE256}(K \parallel \text{rnd} \parallel \mu, 64)$.
 
