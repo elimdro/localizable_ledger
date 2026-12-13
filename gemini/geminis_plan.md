@@ -1,5 +1,7 @@
 all notes that start with [?] are not original output. I wrote them after asking gemini for more detail. 
 
+This is based off of the original plan in the grok folder. The original document includes a sequence diagram that I recommend checking out. 
+
 # Quantum-Safe Likes and Matches (`v = 2`) — Complete Walkthrough
 
 This guide walks through the entire system from start to finish in numbered steps. Every step is split into two parts:
@@ -112,6 +114,8 @@ This guide walks through the entire system from start to finish in numbered step
 
   The phone packages both of its new public keys together and signs them with its private Sign Key to prove they belong to the same device. It sends this bundle to your Cloud Function, which writes an immutable **Enrollment Leaf** (`~4.6 KB`) into the user's tamper-proof log in Firestore (`users/{uid}/leaves/{eventId}`). Just putting a public key on a normal Firestore user profile document doesn't count—other phones will only trust keys properly enrolled in the log.
 
+    * [?] ML-DSA-44 (Module-Lattice-based Doigital Signature Algorithm) is used for signing a.k.a. Dilithium. Watch [video 1](#recommended-videos) for a brief introduction. 
+
 * **Technical & Math Details:**
 
   1. **Construct Signing String (per `plan_2.md`):**
@@ -139,7 +143,29 @@ This guide walks through the entire system from start to finish in numbered step
 
      * Draw fresh 32-byte randomness $\text{rnd}$ (note: hedged ML-DSA signatures randomize each stamp, so two signatures over the same message will differ in bytes while both verify) and derive $\rho'' = \text{SHAKE256}(K \parallel \text{rnd} \parallel \mu, 64)$.
 
+       * [?] $\rho''$ is used as a seed to generate the mask y for a signing attempt. y is a 4x1 vector of 256 coefficient polynomials, and is used to mask the secret in $\mathbf{z} = \mathbf{y} + c\mathbf{s}_1$. K is random, was produced earlier from $\xi$, and is used to make $\rho''$ random. rnd is random, produced by the phone, and is also used to make $\rho''$ random. They are both used in case one of them fails. 
+
      * Run rejection-sampling loop: sample masking vector $\mathbf{y}$ with $\lVert\mathbf{y}\rVert_\infty < \gamma_1$ ($\gamma_1 = 2^{17}$), compute $\mathbf{w} = \mathbf{A}\mathbf{y} \pmod q$, extract $\mathbf{w}_1 = \text{HighBits}_q(\mathbf{w}, 2\gamma_2)$ ($\gamma_2 = (q-1)/88$), derive challenge polynomial $c = \text{SampleInBall}_{39}(\text{SHAKE256}(\mu \parallel \text{w1Encode}(\mathbf{w}_1), 32))$, and compute $\mathbf{z} = \mathbf{y} + c\mathbf{s}_1$.
+
+         * [?] $\lVert\mathbf{y}\rVert_\infty$ means take the absolut value of every coefficient and find the maximum. 
+
+         * [?] The rejection sampling loop runs until y is built correctly. It starts over when any check fails. It uses SHAKE256 to build a 4x1 vector of 256 coefficient polynomials.
+
+         * [?] $\mathbf{w}_1$ is used to create the signature hash. $\mathbf{w}$ can't be used because it would reveal y via $\mathbf{w} = \mathbf{A}\mathbf{y}$  which reveals s via $\mathbf{z} = \mathbf{y} + c\mathbf{s}_1$. 
+
+         * [?] $\mathbf{w}_1$ is created by taking $\mod q = 8{,}380{,}417$ and dividing it into 44 buckets of length $2\gamma_2 = 190{,}464$. This method uses 44 buckets because this creates an acceptable ammount of randomness that effectively hides the value of $\mathbf{w}$. Next, for each coefficient $\mathbf{r}$ in $\mathbf{w}$, the high bit $\mathbf{r}_1$ is found by finding the multiple of $2\gamma_2$ closest to $\mathbf{r}$ and dividing by $2\gamma_2$ to get the bucket index. It helps to draw this part out. Draw a circle with q tickmarks like a clock, where each hour is one of the 44 bucket centers. R falls between the tick marks, and the closest one is the high bit. 
+         
+         $$
+         \mathbf{r}_1 = \frac{\mathbf{r} - (\mathbf{r} \bmod 2\gamma_2)}{2\gamma_2}
+         $$
+         
+         $$
+         \mathbf{r}_1 = \frac{(\mathbf{r} + 2\gamma_2) - \big((\mathbf{r} + 2\gamma_2) \bmod 2\gamma_2\big)}{2\gamma_2}
+         $$
+         
+         * [?] If: $\mathbf{r} \bmod 2\gamma_2 > (\mathbf{r} + 2\gamma_2) - \big((\mathbf{r} + 2\gamma_2) \bmod 2\gamma_2\big) - \mathbf{r}$ then: $\mathbf{r}_1$ is the bucket to the right of $\mathbf{r}$  
+
+         * [?] If: $(\mathbf{r} + 2\gamma_2) - \big((\mathbf{r} + 2\gamma_2) \bmod 2\gamma_2\big) - \mathbf{r}$ >= $\mathbf{r} \bmod 2\gamma_2$ then: $\mathbf{r}_1$ is the bcuket to the left of $\mathbf{r}$  
 
      * Enforce norm bounds $\lVert\mathbf{z}\rVert_\infty < \gamma_1 - \beta$ ($\beta = 78$), $\lVert\text{LowBits}_q(\mathbf{w} - c\mathbf{s}_2, 2\gamma_2)\rVert_\infty < \gamma_2 - \beta$, and hint weight $\lVert\mathbf{h}\rVert_1 \le \omega = 80$, outputting $\text{sig}_{\text{enroll}}$ (2,420 bytes).
 
